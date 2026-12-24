@@ -54,7 +54,7 @@ const defaultAdminState = {
     metaDescription: "분당·야탑 카페 실시간 출근부와 매니저 프로필을 확인할 수 있는 분당 Fox 공식 안내 사이트입니다. 고액 알바, 단기 고액알바, 고액단기알바 관련 안내도 확인하세요.",
     metaKeywords: "분당 Fox\n분당폭스\n분당 카페\n분당카페\n야탑 카페\n야탑카페\n성남 카페\n성남카페\n분당 야탑 카페\n분당 카페 실시간 출근부\n분당 매니저 프로필\n실시간 출근부\n고액 알바\n고액알바\n단기 고액알바\n단기고액알바\n고액단기알바\n단기 알바",
     ogImage: "/assets/fox-og-20260609.png",
-    canonicalUrl: "https://xn--she-vg3mw53b.com",
+    canonicalUrl: "https://www.bundangshe.com",
     robots: "index,follow",
     googleVerification: "I7Pir-KxLwjmrfDzidQ5f0c-V1iev1YlDSj559gTykI",
     naverVerification: "",
@@ -724,7 +724,7 @@ function ensureBundangSeoState(state) {
   if (!config.ogImage || /main-slide|nyx/i.test(config.ogImage)) {
     config.ogImage = "/assets/fox-og-20260609.png";
   }
-  config.canonicalUrl = "https://xn--she-vg3mw53b.com";
+  config.canonicalUrl = "https://www.bundangshe.com";
   config.googleVerification = config.googleVerification || "I7Pir-KxLwjmrfDzidQ5f0c-V1iev1YlDSj559gTykI";
   config.robots = "index,follow";
   state.config = config;
@@ -3056,7 +3056,7 @@ function bindAdminSection(section) {
       ...adminState.config,
       ...form,
       ogImage: "/assets/fox-og-20260609.png",
-      canonicalUrl: "https://xn--she-vg3mw53b.com",
+      canonicalUrl: "https://www.bundangshe.com",
       robots: "index,follow",
       googleVerification: form.googleVerification || "",
       naverVerification: form.naverVerification || "",

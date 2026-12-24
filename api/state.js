@@ -179,7 +179,7 @@ function publicBoards(state = {}, req) {
 
 function publicState(state = {}, req) {
   return {
-    config: state.config || {},
+    config: { ...state.config, canonicalUrl: "https://www.bundangshe.com" },
     boards: publicBoards(state, req),
     permissions: state.permissions || {},
     themeSettings: state.themeSettings || {},

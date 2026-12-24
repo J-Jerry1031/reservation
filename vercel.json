@@ -1,4 +1,17 @@
 {
+  "redirects": [
+    {
+      "source": "/:path((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "xn--she-vg3mw53b.com"
+        }
+      ],
+      "destination": "https://www.bundangshe.com/:path",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/adm",
