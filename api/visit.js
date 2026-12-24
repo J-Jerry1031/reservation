@@ -289,7 +289,7 @@ export default async function handler(req, res) {
     p_utm_term: trimText(utmTerm, 120),
     p_search_term: traffic.searchTerm,
     p_user_agent: trimText(userAgent, 1000),
-  });
+  }).abortSignal(AbortSignal.timeout(3000));
 
   if (!atomicError) {
     const result = Array.isArray(atomicVisit) ? atomicVisit[0] : atomicVisit;
@@ -300,6 +300,11 @@ export default async function handler(req, res) {
     });
   }
 
+  // A timeout can occur after commit. Never replay an ambiguous write.
+  if (atomicError.code !== "PGRST202") {
+    console.warn("SHE_VISIT_SKIPPED", atomicError.code || "timeout");
+    return json(res, 503, { ok: false });
+  }
   console.warn("Atomic visit tracking unavailable; using legacy fallback", atomicError.message);
 
   const { data, error: readError } = await supabase

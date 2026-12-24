@@ -122,6 +122,7 @@ const defaultAdminState = {
 let adminState = structuredClone(defaultAdminState);
 let boards = adminState.boards;
 let adminStateLoadedWithAdminToken = false;
+let staleSince = 0;
 
 const adminHelp = {
   dashboard: "전체 운영 현황을 빠르게 보는 화면입니다. 회원, 게시글, 팝업, 포인트 내역과 최근 게시글을 확인합니다.",
@@ -578,9 +579,13 @@ async function loadAdminState() {
     requestOptions.headers = { Authorization: `Bearer ${token}` };
   }
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  staleSince = 0;
+  const publicRead = !shouldLoadFullState && !allowLocalFallback;
+  const snapshotKey = "she:public:v1:" + endpoint;
+  const attempts = publicRead ? 1 : 2;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    const timeoutId = setTimeout(() => controller.abort(), publicRead ? 5000 : 4000);
     try {
       const response = await fetch(
         shouldLoadFullState ? apiUrl(endpoint) : endpoint,
@@ -593,6 +598,12 @@ async function loadAdminState() {
       if (response.ok) {
         const payload = await response.json();
         if (payload.data) {
+          if (publicRead && payload.data.boards && payload.savedAt) {
+            if (payload.stale) staleSince = payload.savedAt;
+            else {
+              try { sessionStorage.setItem(snapshotKey, JSON.stringify(payload)); } catch {}
+            }
+          }
           adminState = mergeState(payload.data);
           boards = adminState.boards;
           adminStateLoadedWithAdminToken = shouldLoadFullState;
@@ -606,13 +617,25 @@ async function loadAdminState() {
     } finally {
       clearTimeout(timeoutId);
     }
-    if (attempt < 2) {
+    if (attempt + 1 < attempts) {
       await wait(250 * (attempt + 1));
     }
   }
 
   if (!allowLocalFallback) {
     adminStateLoadedWithAdminToken = false;
+    if (publicRead) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(snapshotKey));
+        const age = Date.now() - saved?.savedAt;
+        if (saved?.data?.boards && age >= 0 && age < 3 * 3600000) {
+          adminState = mergeState(saved.data);
+          boards = adminState.boards;
+          staleSince = saved.savedAt;
+          return;
+        }
+      } catch {}
+    }
     adminState = structuredClone(defaultAdminState);
     boards = adminState.boards;
     adminState.loadFailed = true;
@@ -844,6 +867,7 @@ function visitAttribution() {
 }
 
 async function recordVisit() {
+  if (staleSince || adminState.loadFailed) return;
   if (currentPath().includes("/adm")) return;
   const user = memberSession() || (isAdminLoggedIn() ? { id: "admin" } : null);
   const attribution = visitAttribution();
@@ -1506,7 +1530,7 @@ async function persistComment(table, post, payload) {
 }
 
 async function incrementPostHit(table, post) {
-  if (!post) return;
+  if (!post || staleSince || adminState.loadFailed) return;
   try {
     const response = await fetch("/api/hit", {
       method: "POST",
@@ -3580,6 +3604,20 @@ async function init() {
   else if (path.includes("/bbs/board.php")) renderBoard(params.get("bo_table"));
   else if (currentAreaPage()) renderAreaPage();
   else renderHome();
+  if ((staleSince || adminState.loadFailed) && !path.startsWith("/adm")) {
+    const notice = document.createElement("aside");
+    notice.setAttribute("role", "status");
+    notice.style.cssText = "position:sticky;top:0;z-index:9999;background:#fff2cd;color:#442e08;padding:12px;text-align:center;font-size:14px";
+    notice.textContent = staleSince
+      ? "연결이 지연되어 " + new Date(staleSince).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) + " 기준 자료를 표시합니다. 현재 출근 정보와 다를 수 있습니다. "
+      : "현재 최신 정보를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요. ";
+    const refresh = document.createElement("button");
+    refresh.textContent = "새로고침";
+    refresh.onclick = () => location.reload();
+    notice.append(refresh);
+    document.body.prepend(notice);
+    return;
+  }
   recordVisit();
 }
 

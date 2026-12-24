@@ -190,6 +190,53 @@ function publicState(state = {}, req) {
   };
 }
 
+// Per-instance cache. Store only public projections, never admin responses.
+const snapshots = new Map();
+let inFlight;
+let retryAfter = 0;
+
+async function readPublicSource(db) {
+  const [state, hits] = await Promise.all([
+    db.from("site_state").select("id,data").in("id", [stateId])
+      .retry(false).abortSignal(AbortSignal.timeout(3000)),
+    db.from("post_hit_counts").select("board,post_id,hit_count")
+      .retry(false).abortSignal(AbortSignal.timeout(1500)),
+  ]);
+  const raw = state.data?.find(row => row.id === stateId)?.data;
+  if (state.error || !raw?.boards) throw state.error || new Error("Missing site state");
+  return hits.error ? raw : mergeHitCounts(raw, hits.data || []);
+}
+
+async function servePublic(db, req, res) {
+  const key = JSON.stringify([queryValue(req.query?.bo_table) || "", queryValue(req.query?.wr_id) ?? null]);
+  const previous = snapshots.get(key);
+  res.setHeader("Vary", "Authorization");
+  if (Date.now() >= retryAfter) {
+    try {
+      // Concurrent page variants share the same database read.
+      inFlight ??= readPublicSource(db).finally(() => { inFlight = undefined; });
+      const data = publicState(await inFlight, req);
+      const snapshot = { data, savedAt: Date.now() };
+      snapshots.delete(key);
+      if (JSON.stringify(snapshot).length <= 250000) {
+        snapshots.set(key, snapshot);
+        if (snapshots.size > 32) snapshots.delete(snapshots.keys().next().value);
+      }
+      res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=300");
+      return json(res, 200, snapshot);
+    } catch (error) {
+      retryAfter = Date.now() + 10000;
+      console.error("SHE_STATE_UNAVAILABLE", error?.code || error?.name || "unknown");
+    }
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+  if (previous && Date.now() - previous.savedAt < 3 * 3600000) {
+    return json(res, 200, { ...previous, stale: true });
+  }
+  res.setHeader("Retry-After", "10");
+  return json(res, 503, { error: "Site data temporarily unavailable" });
+}
+
 export default async function handler(req, res) {
   const supabase = getSupabase();
   if (!supabase) {
@@ -199,7 +246,9 @@ export default async function handler(req, res) {
   if (req.method === "GET") {
     const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     const isAuthorized = verifyToken(token);
-    const requestedIds = isAuthorized ? [stateId, visitStateId] : [stateId];
+    if (!token) return servePublic(supabase, req, res);
+    if (!isAuthorized) return json(res, 401, { error: "Unauthorized" });
+    const requestedIds = [stateId, visitStateId];
     const [{ data, error }, { data: hitRows, error: hitError }] = await Promise.all([
       supabase.from("site_state").select("id,data").in("id", requestedIds),
       supabase.from("post_hit_counts").select("board,post_id,hit_count"),
@@ -289,6 +338,8 @@ export default async function handler(req, res) {
       return json(res, 500, { error: error.message });
     }
 
+    snapshots.clear();
+    retryAfter = 0;
     return json(res, 200, { ok: true });
   }
 
